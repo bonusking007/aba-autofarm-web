@@ -1,5 +1,5 @@
-_G.main = {"bgbd56batl78"}
-_G.afk = {"bgcuskjn9004","bgat36fqyy31"}
+_G.main = {"OnyxHunter3a4ws7"}
+_G.afk = {"QuietDragonpwt94","NobleQuest6o6m4u"}
 _G.pointcap = "500"
 _G.fpscap = "25"
 _G.WWHubCloudURL = "https://wwhub-coordinator.seashoploader.workers.dev"
