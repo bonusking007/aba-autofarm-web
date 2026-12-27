@@ -1,12 +1,14 @@
-_G.main = {"ThunderPixelys41h"}
-_G.afk = {"RogueQuestu22fm","PrimeTiger0cx7"}
+-- WWHub V8.8.5 Redfinger All-in-one
+_G.main = {"RapidNomad905", "TurboHawk7706"}
+_G.afk = {"abc"}
 _G.pointcap = "500"
 _G.fpscap = "25"
+_G.mainQEnabled = true -- false = MAIN not use Bakugou Q; farm/TP remain
 _G.WWHubCloudURL = "https://wwhub-coordinator.seashoploader.workers.dev"
 _G.WWHubCloudToken = "bonuschin007"
-_G.WWHubCloudAutoJoin = false -- Test dashboard first. Turn true after verifying 3/3.
+_G.WWHubCloudAutoJoin = false
 
---- V.8.8.0 Cloud Coordinator Redfinger
+--- V.8.8.5 Cloud Farm Monitor / Natural Movement
 repeat task.wait(0.1) until game:IsLoaded()
 
 local TeleportService = game:GetService("TeleportService")
@@ -32,59 +34,7 @@ local StarterGui = game:GetService("StarterGui")
 local SoundService = game:GetService("SoundService")
 local LP      = Players.LocalPlayer
 
--- ===== Full Client Mute =====
-pcall(function()
-	UserSettings().GameSettings.MasterVolume=0
-end)
-
-local function muteSound(obj)
-	if not obj or not obj:IsA("Sound") then return end
-	pcall(function()
-		obj.Volume=0
-		obj:Stop()
-	end)
-end
-
-task.spawn(function()
-	for _,obj in ipairs(game:GetDescendants()) do
-		if obj:IsA("Sound") then muteSound(obj) end
-	end
-end)
-
-game.DescendantAdded:Connect(function(obj)
-	if obj:IsA("Sound") then
-		task.defer(muteSound,obj)
-	end
-end)
-
--- ===== Hide ABA move slots 1-5 =====
-local function hideMoveSlots()
-	local pg=LP:FindFirstChild("PlayerGui")
-	local hud=pg and pg:FindFirstChild("HUD")
-	local moves=hud and hud:FindFirstChild("Moves")
-	if not moves then return end
-
-	for i=1,5 do
-		local slot=moves:FindFirstChild(tostring(i))
-		if slot and slot:IsA("GuiObject") then
-			pcall(function()
-				slot.Visible=false
-			end)
-		end
-	end
-end
-
-task.spawn(function()
-	while task.wait(0.20) do
-		hideMoveSlots()
-	end
-end)
-
-LP:WaitForChild("PlayerGui").DescendantAdded:Connect(function(obj)
-	if obj.Name=="Moves" or (obj.Parent and obj.Parent.Name=="Moves") then
-		task.defer(hideMoveSlots)
-	end
-end)
+-- Visuals unchanged: character clothing, FX, HUD moves and sound are no longer altered.
 
 local resetSequence = 0
 local actionNoticeLabel = nil
@@ -212,6 +162,17 @@ _G.fpscap=externalFpsCap
 ENV.fpscap=externalFpsCap
 BRIDGE.fpscap=externalFpsCap
 
+-- MAIN Q remote is optional; farming and TP remain active when disabled.
+local mainQEnabled=chooseScalar(
+    _G and _G.mainQEnabled,
+    BRIDGE.mainQEnabled,
+    ENV.mainQEnabled,
+    true
+) ~= false
+_G.mainQEnabled=mainQEnabled
+ENV.mainQEnabled=mainQEnabled
+BRIDGE.mainQEnabled=mainQEnabled
+
 local antiAfkJumpSec=math.max(60,math.floor(tonumber(chooseScalar(
 	_G and _G.antiAfkJumpSec,
 	BRIDGE.antiAfkJumpSec,
@@ -261,403 +222,9 @@ if not IS_FARMER then
 	warn("[WWHub] UNLISTED diagnostic: local username did not match any loaded MAIN/AFK entry")
 end
 
--- ===== Scoped Bakugou-Q workspace.Explosion remover =====
--- Do not delete every workspace.Explosion globally because other ABA FX modules may use it.
--- Only suppress explosions created immediately after this script fires Bakugou Q.
-local qExplosionSuppressUntil=0
+-- Preserve all original character outfits, effects, explosions and animations.
 
-local function removeWorkspaceExplosion(obj)
-	if not obj or obj.Parent~=workspace then return end
-	if obj.Name~="Explosion" then return end
-	if os.clock()>qExplosionSuppressUntil then return end
-	pcall(function() obj:Destroy() end)
-end
-
-workspace.ChildAdded:Connect(function(obj)
-	if obj.Name=="Explosion" and os.clock()<=qExplosionSuppressUntil then
-		task.defer(removeWorkspaceExplosion,obj)
-	end
-end)
-
--- ===== Listed-player visual cloak =====
--- Client-side only: hides listed-player cosmetics and skill/Q FX; M1/block animations stay enabled.
-local CLOAK_TAG="WWHub_CloakName"
-
-local function isConfiguredFarmUser(name)
-	for _,n in ipairs(_G.main) do if sameUser(n,name) then return true end end
-	for _,n in ipairs(_G.afk) do if sameUser(n,name) then return true end end
-	return false
-end
-
-local function isVisualFx(obj)
-	return obj:IsA("ParticleEmitter")
-		or obj:IsA("Trail")
-		or obj:IsA("Beam")
-		or obj:IsA("Fire")
-		or obj:IsA("Smoke")
-		or obj:IsA("Sparkles")
-		or obj:IsA("Highlight")
-end
-
-local SKILL_FX_EXACT={
-	["exploddodge"]=true,
-	["explosion1"]=true,
-	["explosion2"]=true,
-	["rocketexplode"]=true,
-	["bluehexplode"]=true,
-	["redexplosion2"]=true,
-	["explosiveflurryfx"]=true,
-	["jojoexplosionfx"]=true,
-}
-
-local function skillFxName(name)
-	local n=tostring(name or ""):lower()
-	if SKILL_FX_EXACT[n] then return true end
-	return n:find("exploddodge",1,true)
-		or n:find("explosionfx",1,true)
-		or n:find("blastfx",1,true)
-		or n:find("dodgefx",1,true)
-		or n:find("skillfx",1,true)
-		or n:find("abilityfx",1,true)
-		or n:find("bakugou",1,true)
-		or n:find("bakugo",1,true)
-		or n:find("nitro",1,true)
-end
-
-local function removeSkillFxObject(obj)
-	if not obj or not obj.Parent then return end
-	pcall(function()
-		-- Direct skill container, e.g. workspace.Live.<user>.ExplodDodge.
-		if skillFxName(obj.Name) then
-			obj:Destroy()
-			return
-		end
-
-		-- Visual descendants inside a known skill-effect container.
-		local p=obj.Parent
-		local insideSkill=false
-		for _=1,4 do
-			if not p then break end
-			if skillFxName(p.Name) then
-				insideSkill=true
-				break
-			end
-			p=p.Parent
-		end
-		if not insideSkill then return end
-
-		if isVisualFx(obj) then
-			obj.Enabled=false
-		elseif obj:IsA("Explosion") then
-			obj:Destroy()
-		elseif obj:IsA("Sound") then
-			obj.Volume=0
-			obj:Stop()
-		end
-	end)
-end
-
-local function cleanSkillFxInCharacter(char)
-	if not char then return end
-	-- Snapshot first because destroying while iterating can mutate descendants.
-	local list=char:GetDescendants()
-	for _,obj in ipairs(list) do
-		if obj.Parent then
-			if skillFxName(obj.Name) then
-				removeSkillFxObject(obj)
-			else
-				local p=obj.Parent
-				for _=1,4 do
-					if not p then break end
-					if skillFxName(p.Name) then
-						removeSkillFxObject(obj)
-						break
-					end
-					p=p.Parent
-				end
-			end
-		end
-	end
-end
-
-local CORE_BODY_NAMES={
-	["Head"]=true,["HumanoidRootPart"]=true,["Torso"]=true,
-	["UpperTorso"]=true,["LowerTorso"]=true,
-	["Left Arm"]=true,["Right Arm"]=true,["Left Leg"]=true,["Right Leg"]=true,
-	["LeftUpperArm"]=true,["LeftLowerArm"]=true,["LeftHand"]=true,
-	["RightUpperArm"]=true,["RightLowerArm"]=true,["RightHand"]=true,
-	["LeftUpperLeg"]=true,["LeftLowerLeg"]=true,["LeftFoot"]=true,
-	["RightUpperLeg"]=true,["RightLowerLeg"]=true,["RightFoot"]=true,
-	["Humanoid"]=true,
-}
-
-local GAMEPLAY_KEEP_NAMES={
-	["ServerTraits"]=true,["Input"]=true,["Animate"]=true,["Health"]=true,
-	["Stats"]=true,["Charge"]=true,
-}
-
-local function isCosmeticDirectChild(obj)
-	if not obj then return false end
-	if CORE_BODY_NAMES[obj.Name] or GAMEPLAY_KEEP_NAMES[obj.Name] then return false end
-
-	local n=tostring(obj.Name or ""):lower()
-
-	-- ABA morph/outfit containers.
-	if n=="morph"
-		or n:find("morph",1,true)
-		or n:find("outfit",1,true)
-		or n:find("costume",1,true)
-		or n:find("cosmetic",1,true)
-		or n:find("accessory",1,true)
-		or n:find("hair",1,true) then
-		return true
-	end
-
-	-- Clothing/accessories only. Keep CharacterMesh/SpecialMesh/base body geometry.
-	if obj:IsA("Accessory") or obj:IsA("Hat")
-		or obj:IsA("Shirt") or obj:IsA("Pants") or obj:IsA("ShirtGraphic")
-		or obj:IsA("Decal") or obj:IsA("Texture") then
-		return true
-	end
-
-	return false
-end
-
-local function stripCharacterCosmetics(char)
-	if not char then return end
-
-	-- Direct ABA cosmetics such as:
-	-- workspace.Live.<user>.Pants
-	-- workspace.Live.<user>.Morph
-	-- Accessory / hair / outfit containers.
-	for _,child in ipairs(char:GetChildren()) do
-		if isCosmeticDirectChild(child) then
-			pcall(function() child:Destroy() end)
-		end
-	end
-
-	-- Remove visual textures only; preserve CharacterMesh/SpecialMesh/MeshPart geometry.
-	for _,obj in ipairs(char:GetDescendants()) do
-		pcall(function()
-			if obj:IsA("Decal") or obj:IsA("Texture") then
-				obj:Destroy()
-			elseif obj:IsA("SurfaceAppearance") then
-				-- SurfaceAppearance is texture/material data, not the mesh shape itself.
-				obj:Destroy()
-			elseif obj:IsA("SpecialMesh") then
-				-- Keep MeshId/Scale so head/body does not become blocky.
-				obj.TextureId=""
-			elseif obj:IsA("MeshPart") then
-				-- Keep MeshId; clear only the texture.
-				obj.TextureID=""
-			end
-		end)
-	end
-end
-
-local function blackenCharacterObject(obj)
-	pcall(function()
-		if obj:IsA("Accessory") or obj:IsA("Hat") then
-			obj:Destroy()
-
-		elseif obj:IsA("Shirt") or obj:IsA("Pants") or obj:IsA("ShirtGraphic") then
-			obj:Destroy()
-
-		elseif obj:IsA("CharacterMesh") then
-			-- KEEP: CharacterMesh defines package/body shape.
-			-- Destroying it was what made some avatars blocky.
-
-		elseif obj:IsA("SpecialMesh") then
-			-- KEEP MeshId/Scale. Remove texture only.
-			obj.TextureId=""
-
-		elseif obj:IsA("SurfaceAppearance") then
-			-- Texture layer only; safe to remove while keeping MeshPart shape.
-			obj:Destroy()
-
-		elseif obj:IsA("Decal") or obj:IsA("Texture") then
-			obj:Destroy()
-
-		elseif obj:IsA("BasePart") then
-			if obj.Name=="HumanoidRootPart" then
-				obj.Transparency=1
-			else
-				obj.Color=Color3.new(0,0,0)
-				obj.Reflectance=0
-				obj.Transparency=0
-
-				-- Keep the original geometry/material as much as possible.
-				if obj:IsA("MeshPart") then
-					obj.TextureID=""
-				end
-			end
-
-		elseif obj:IsA("BodyColors") then
-			obj.HeadColor3=Color3.new(0,0,0)
-			obj.LeftArmColor3=Color3.new(0,0,0)
-			obj.RightArmColor3=Color3.new(0,0,0)
-			obj.LeftLegColor3=Color3.new(0,0,0)
-			obj.RightLegColor3=Color3.new(0,0,0)
-			obj.TorsoColor3=Color3.new(0,0,0)
-		end
-	end)
-end
-
-local function makeBlackNameTag(plr,char)
-	local head=char:FindFirstChild("Head")
-	if not head then return end
-	local old=head:FindFirstChild(CLOAK_TAG)
-	if old then old:Destroy() end
-
-	local guiTag=Instance.new("BillboardGui")
-	guiTag.Name=CLOAK_TAG
-	guiTag.AlwaysOnTop=true
-	guiTag.Size=UDim2.fromOffset(180,28)
-	guiTag.StudsOffset=Vector3.new(0,2.5,0)
-	guiTag.MaxDistance=120
-	guiTag.Parent=head
-
-	local lbl=Instance.new("TextLabel")
-	lbl.Size=UDim2.fromScale(1,1)
-	lbl.BackgroundTransparency=1
-	lbl.Text=tostring(plr.Name)
-	lbl.TextColor3=Color3.new(0,0,0)
-	lbl.TextStrokeTransparency=1
-	lbl.Font=Enum.Font.GothamBold
-	lbl.TextScaled=true
-	lbl.Parent=guiTag
-end
-
-local cloakConnections={}
-local function cloakListedCharacter(plr,char)
-	if not plr or not char or not isConfiguredFarmUser(plr.Name) then return end
-
-	stripCharacterCosmetics(char)
-
-	local hum=char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid",5)
-	if hum then
-		pcall(function()
-			hum.DisplayDistanceType=Enum.HumanoidDisplayDistanceType.None
-			hum.NameDisplayDistance=0
-			hum.HealthDisplayDistance=0
-		end)
-
-	end
-
-	for _,obj in ipairs(char:GetDescendants()) do
-		blackenCharacterObject(obj)
-	end
-	cleanSkillFxInCharacter(char)
-	makeBlackNameTag(plr,char)
-
-	local childConn=char.ChildAdded:Connect(function(obj)
-		if not isConfiguredFarmUser(plr.Name) then return end
-		task.defer(function()
-			-- Example: workspace.Live.<user>.ExplodDodge
-			if skillFxName(obj.Name) then
-				removeSkillFxObject(obj)
-				return
-			end
-			if isCosmeticDirectChild(obj) then
-				pcall(function() obj:Destroy() end)
-				return
-			end
-			blackenCharacterObject(obj)
-		end)
-	end)
-	table.insert(cloakConnections,childConn)
-
-	local c=char.DescendantAdded:Connect(function(obj)
-		if not isConfiguredFarmUser(plr.Name) then return end
-		task.defer(function()
-			if skillFxName(obj.Name) then
-				removeSkillFxObject(obj)
-				return
-			end
-
-			local p=obj.Parent
-			for _=1,4 do
-				if not p then break end
-				if skillFxName(p.Name) then
-					removeSkillFxObject(obj)
-					return
-				end
-				p=p.Parent
-			end
-
-			blackenCharacterObject(obj)
-		end)
-	end)
-	table.insert(cloakConnections,c)
-end
-
-local function hookListedPlayer(plr)
-	if not isConfiguredFarmUser(plr.Name) then return end
-	if plr.Character then task.defer(cloakListedCharacter,plr,plr.Character) end
-	local c=plr.CharacterAdded:Connect(function(char)
-		task.wait(0.15)
-		cloakListedCharacter(plr,char)
-	end)
-	table.insert(cloakConnections,c)
-end
-
-for _,plr in ipairs(Players:GetPlayers()) do hookListedPlayer(plr) end
-table.insert(cloakConnections,Players.PlayerAdded:Connect(function(plr)
-	task.defer(hookListedPlayer,plr)
-end))
-
--- Keep removing skill/Q FX for listed MAIN/AFK characters.
--- This intentionally does NOT stop M1/block/movement AnimationTracks.
-local function cleanConfiguredSkillFx()
-	local live=workspace:FindFirstChild("Live")
-	if not live then return end
-	for _,plr in ipairs(Players:GetPlayers()) do
-		if isConfiguredFarmUser(plr.Name) then
-			local char=live:FindFirstChild(plr.Name) or plr.Character
-			if char then cleanSkillFxInCharacter(char) end
-		end
-	end
-end
-
-task.spawn(function()
-	while task.wait(0.12) do
-		cleanConfiguredSkillFx()
-	end
-end)
-
-table.insert(cloakConnections,workspace.DescendantAdded:Connect(function(obj)
-	local live=workspace:FindFirstChild("Live")
-	if not live then return end
-
-	-- Only touch FX belonging to a configured farm character.
-	local cur=obj
-	local ownerName=nil
-	while cur and cur~=live do
-		if cur.Parent==live then
-			ownerName=cur.Name
-			break
-		end
-		cur=cur.Parent
-	end
-
-	if ownerName and isConfiguredFarmUser(ownerName) then
-		if skillFxName(obj.Name) then
-			task.defer(removeSkillFxObject,obj)
-		else
-			local p=obj.Parent
-			for _=1,4 do
-				if not p then break end
-				if skillFxName(p.Name) then
-					task.defer(removeSkillFxObject,obj)
-					break
-				end
-				p=p.Parent
-			end
-		end
-	end
-end))
-
--- ===== WWHub Cloud Coordinator / Redfinger / Farm Metrics v8.8.4 =====
+-- ===== WWHub Cloud Coordinator / Redfinger / Farm Metrics v8.8.5 =====
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local Http = game:GetService("HttpService")
@@ -795,7 +362,11 @@ local farmIndex = IS_AFK and getRoleIndex(_G.afk) or getRoleIndex(_G.main)
 local pairX = (farmIndex - 1) * FARM_PAIR_SPACING
 local farmPos = FARM_BASE + Vector3.new(pairX, 0, IS_AFK and FARM_ALT_OFFSET or 0)
 local altCFrame = CFrame.new(farmPos)
-local pauseCFrame = CFrame.new(156, 1, -43)
+-- Stable per-account safe spot: no stacking when the round ends.
+local safeIndex = IS_AFK and (#_G.main + getRoleIndex(_G.afk)) or getRoleIndex(_G.main)
+local safeColumn = (safeIndex - 1) % 4
+local safeRow = math.floor((safeIndex - 1) / 4)
+local pauseCFrame = CFrame.new(156 + safeColumn*3.5, 1, -43 + safeRow*3.5)
 local baseName    = "WWHub_BasePlate"
 local tpDist      = 0.55
 local safeLimit   = 8
@@ -910,14 +481,10 @@ end
 
 -- ===== Bakugou Q Remote =====
 local function fireBakugouQ()
-	if not IS_MAIN then return end
+	if not IS_MAIN or not mainQEnabled then return end
 	local inp=getInput()
 	local hrp=getHRP()
 	if not inp or not hrp then return end
-
-	-- Q visual objects are short-lived; 0.35s catches the spawned workspace.Explosion
-	-- without touching unrelated effects for the rest of the game.
-	qExplosionSuppressUntil=os.clock()+0.35
 
 	pcall(function()
 		inp:FireServer("dodge",{
@@ -1133,9 +700,6 @@ local function afterCharLoaded(char)
 	fireRespawnDone()
 	task.wait(0.05)
 	forceFieldOff()
-	if isConfiguredFarmUser(LP.Name) then
-		task.defer(cloakListedCharacter,LP,char)
-	end
 end
 local function resetChar(reason)
 	if not farmRequested and not loopMain then return false end
@@ -1744,6 +1308,7 @@ local function selectTeam()
 	if selectingTeam then return end
 	selectingTeam = true
 
+	local lastPadWarp=0
 	while gui and gui.Parent and loopMain and not roundPaused and hasAnyTeamPad() do
 		local currentPad = getMyTeamPad()
 		local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
@@ -1751,11 +1316,15 @@ local function selectTeam()
 		if currentPad and hrp then
 			local pp = currentPad:IsA("BasePart") and currentPad or currentPad:FindFirstChildWhichIsA("BasePart")
 			if pp then
-				pcall(function()
-					hrp.AssemblyLinearVelocity = Vector3.new(0,0,0)
-					hrp.AssemblyAngularVelocity = Vector3.new(0,0,0)
-					hrp.CFrame = pp.CFrame + Vector3.new(0,3,0)
-				end)
+				local target=pp.CFrame + Vector3.new(0,3,0)
+				if (hrp.Position-target.Position).Magnitude>2.5 and os.clock()-lastPadWarp>=0.65 then
+					lastPadWarp=os.clock()
+					pcall(function()
+						hrp.AssemblyLinearVelocity = Vector3.new(0,0,0)
+						hrp.AssemblyAngularVelocity = Vector3.new(0,0,0)
+						hrp.CFrame = target
+					end)
+				end
 			end
 		end
 
@@ -2235,6 +1804,34 @@ task.spawn(function()
 			if not isNearCF(mcf, tpDist) then tpToCF(mcf) end
 		end
 	end
+end)
+
+-- Small periodic motion while remaining near the existing farm position.
+-- No Anchored=true: keep physics and respawn/team selection functioning.
+task.spawn(function()
+    local nextMove=os.clock()+3+(LP.UserId%4)
+    local nextJump=os.clock()+16+(LP.UserId%11)
+    while gui and gui.Parent do
+        task.wait(0.35)
+        if loopMain and not starting and not selectingTeam and not roundPaused
+            and not timerTpDone and not pointsCapped and not characterFixing then
+            local hum=getHum()
+            local hrp=getHRP()
+            if hum and hrp and hum.Health>0 and isNearCF(getMainCF(),1.3) then
+                if os.clock()>=nextMove then
+                    local angle=(LP.UserId%17)*0.37+os.clock()*0.45
+                    pcall(function() hum:Move(Vector3.new(math.cos(angle),0,math.sin(angle)),false) end)
+                    task.wait(0.15)
+                    pcall(function() hum:Move(Vector3.zero,false) end)
+                    nextMove=os.clock()+6+(LP.UserId%5)
+                end
+                if os.clock()>=nextJump then
+                    pcall(function() hum.Jump=true end)
+                    nextJump=os.clock()+22+(LP.UserId%9)
+                end
+            end
+        end
+    end
 end)
 
 task.spawn(function()
