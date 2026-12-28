@@ -1,7 +1,7 @@
 -- WWHub V8.8.5 Redfinger All-in-one
 _G.main = {"RapidNomad905", "TurboHawk7706"}
 _G.afk = {"abc"}
-_G.pointcap = "500"
+_G.pointcap = "300"
 _G.fpscap = "25"
 _G.mainQEnabled = true -- false = MAIN not use Bakugou Q; farm/TP remain
 _G.WWHubCloudURL = "https://wwhub-coordinator.seashoploader.workers.dev"
