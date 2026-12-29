@@ -1,14 +1,15 @@
--- WWHub V8.8.5 Redfinger All-in-one
+-- WWHub V8.8.7 - Keep this private if it contains API_TOKEN
 _G.main = {"RapidNomad905", "TurboHawk7706"}
 _G.afk = {"abc"}
 _G.pointcap = "300"
 _G.fpscap = "25"
-_G.mainQEnabled = true -- false = MAIN not use Bakugou Q; farm/TP remain
+_G.mainQEnabled = true
+_G.WWHubMinPlayers = 6
 _G.WWHubCloudURL = "https://wwhub-coordinator.seashoploader.workers.dev"
-_G.WWHubCloudToken = "bonuschin007"
-_G.WWHubCloudAutoJoin = false
+_G.WWHubCloudToken = "bonuschin007" -- private API token, rotate if shared
+_G.WWHubCloudAutoJoin = true -- automatic leader-first grouping
 
---- V.8.8.5 Cloud Farm Monitor / Natural Movement
+--- V.8.8.7 Leader-First 6+ Server Grouping / AFK Chamber Recovery
 repeat task.wait(0.1) until game:IsLoaded()
 
 local TeleportService = game:GetService("TeleportService")
@@ -18,10 +19,51 @@ local EarlyLP = Players.LocalPlayer
 local MAIN_PLACE_ID = 1458767429
 local AFK_WORLD_PLACE_ID = 5411459567
 
+-- Recover from ABA's separate AFK Chamber place.
+-- This block runs before the farm loops and never blind-hops in the main place.
 if game.PlaceId == AFK_WORLD_PLACE_ID then
-	pcall(function()
-		TeleportService:Teleport(MAIN_PLACE_ID, EarlyLP)
+	local RETRY_WAIT = 35
+	local MAX_RETRIES = 3
+	local failed = false
+	local failureText = ""
+	local connection
+	connection = TeleportService.TeleportInitFailed:Connect(function(player, result, message)
+		if player == EarlyLP then
+			failed = true
+			failureText = tostring(result) .. ": " .. tostring(message)
+			warn("[WWHub AFK Recovery] TeleportInitFailed: " .. failureText)
+		end
 	end)
+
+	for attempt = 1, MAX_RETRIES do
+		if game.PlaceId ~= AFK_WORLD_PLACE_ID then break end
+		failed = false
+		failureText = ""
+		warn(("[WWHub AFK Recovery] AFK Chamber detected | Public return attempt %d/%d")
+			:format(attempt, MAX_RETRIES))
+		local ok, err = pcall(function()
+			TeleportService:Teleport(MAIN_PLACE_ID, EarlyLP)
+		end)
+		if not ok then
+			failed = true
+			failureText = tostring(err)
+			warn("[WWHub AFK Recovery] Teleport call failed: " .. failureText)
+		end
+
+		-- An accepted teleport changes the place; failure events can be asynchronous.
+		local started = os.clock()
+		while os.clock() - started < RETRY_WAIT and game.PlaceId == AFK_WORLD_PLACE_ID and not failed do
+			task.wait(1)
+		end
+		if attempt < MAX_RETRIES and game.PlaceId == AFK_WORLD_PLACE_ID then
+			task.wait(5)
+		end
+	end
+
+	if connection then connection:Disconnect() end
+	if game.PlaceId == AFK_WORLD_PLACE_ID then
+		warn("[WWHub AFK Recovery] Could not return after 3 attempts. No rapid retry loop. Check Roblox connectivity and executor Auto Execute on Teleport.")
+	end
 	return
 end
 
@@ -296,6 +338,8 @@ local function heartbeat()
             jobId = tostring(workspace:GetAttribute("ServerBrowserJobId") or game.JobId),
             state = "running",
             main = _G.main,
+            afk = _G.afk,
+            minPlayers = tonumber(_G.WWHubMinPlayers) or 6,
             servers = serverSnapshot(),
             stats = (function()
                 if type(cloudStatsProvider)~="function" then return nil end
@@ -330,12 +374,17 @@ while task.wait(10) do
             local current = tostring(workspace:GetAttribute("ServerBrowserJobId") or game.JobId)
             if current == a.jobId then
                 lastJob, stableChecks = a.jobId, 0
+            elseif a.canJoin ~= true then
+                -- Followers must not teleport until the elected leader is at
+                -- the destination. No random server hop on a stale assignment.
+                stableChecks = 0
+                smartServerText = "CLOUD: WAIT LEADER " .. tostring(a.leader or "?")
             else
                 if lastJob == a.jobId then stableChecks += 1 else lastJob = a.jobId stableChecks = 1 end
                 if stableChecks >= 2 and os.time()-lastMove >= 180 and serverTP then
                     lastMove = os.time()
                     pcall(function() if type(writefile)=="function" then writefile(moveFile, tostring(lastMove)) end end)
-                    print("[WWHub Cloud] Join target " .. a.jobId)
+                    print("[WWHub Cloud] Group leader=" .. tostring(a.leader) .. " | Join target " .. a.jobId)
                     local ok,e = pcall(function() serverTP:FireServer(a.jobId) end)
                     if not ok then warn("[WWHub Cloud] Join error: " .. tostring(e)) end
                 end
