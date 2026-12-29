@@ -1,7 +1,7 @@
--- WWHub V8.8.7 - Keep this private if it contains API_TOKEN
+-- WWHub V8.8.9 - Keep this private if it contains API_TOKEN
 _G.main = {"RapidNomad905", "TurboHawk7706"}
 _G.afk = {"abc"}
-_G.pointcap = "300"
+_G.pointcap = "400"
 _G.fpscap = "25"
 _G.mainQEnabled = true
 _G.WWHubMinPlayers = 6
@@ -9,7 +9,7 @@ _G.WWHubCloudURL = "https://wwhub-coordinator.seashoploader.workers.dev"
 _G.WWHubCloudToken = "bonuschin007" -- private API token, rotate if shared
 _G.WWHubCloudAutoJoin = true -- automatic leader-first grouping
 
---- V.8.8.7 Leader-First 6+ Server Grouping / AFK Chamber Recovery
+--- V.8.8.9 Place Diagnostics / Teleport Recovery
 repeat task.wait(0.1) until game:IsLoaded()
 
 local TeleportService = game:GetService("TeleportService")
@@ -18,6 +18,46 @@ local EarlyLP = Players.LocalPlayer
 
 local MAIN_PLACE_ID = 1458767429
 local AFK_WORLD_PLACE_ID = 5411459567
+
+local HttpEarly = game:GetService("HttpService")
+local envEarly = (getgenv and getgenv()) or _G
+local DIAGNOSTIC_WEBHOOK = "https://discord.com/api/webhooks/1587422050044219525/GwX7Hpy5hY0GXgt0Ma34CnNgBepGudNs69TV_GneE9zeLU_cN1wNKw9Xj4_FExCVctHL"
+local function placeNotice(state, detail)
+    task.spawn(function()
+        local ok, err = pcall(function()
+            local fn = request or http_request or (syn and syn.request) or (http and http.request)
+            assert(type(fn) == "function", "HTTP request unavailable")
+            local response = fn({Url=DIAGNOSTIC_WEBHOOK, Method="POST", Headers={["Content-Type"]="application/json"}, Body=HttpEarly:JSONEncode({content=("WWHub | %s | %s | PlaceId: %s | JobId: %s%s"):format(EarlyLP.Name, state, tostring(game.PlaceId), tostring(game.JobId), detail and (" | " .. tostring(detail)) or "")})})
+            local status = response and (response.StatusCode or response.Status)
+            if status and (tonumber(status) or 0) >= 400 then error("HTTP " .. tostring(status)) end
+        end)
+        if not ok then warn("[WWHub Place Diagnostics] " .. tostring(err)) end
+    end)
+end
+
+local function prepareTeleportRerun()
+    local queueFn = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport)
+    if type(queueFn) ~= "function" then return false, "executor queue unavailable; enable auto execute" end
+    local names = {"main", "afk", "pointcap", "fpscap", "mainQEnabled", "WWHubMinPlayers", "WWHubCloudURL", "WWHubCloudToken", "WWHubCloudAutoJoin"}
+    local config = {}
+    for _, name in ipairs(names) do
+        local value = _G[name]
+        if value == nil then value = envEarly[name] end
+        if value == nil and type(envEarly.WWHubConfig) == "table" then value = envEarly.WWHubConfig[name] end
+        if value ~= nil then config[name] = value end
+    end
+    local ok, result = pcall(function()
+        local json = HttpEarly:JSONEncode(config)
+        local url = "https://napzonehub.seashoploader.workers.dev/"
+        local scriptText = ("local c=game:GetService('HttpService'):JSONDecode(%q); local e=(getgenv and getgenv()) or _G; for k,v in pairs(c) do _G[k]=v; e[k]=v end; e.WWHubConfig=c; loadstring(game:HttpGet(%q))()"):format(json, url)
+        queueFn(scriptText)
+    end)
+    return ok, ok and "queued" or tostring(result)
+end
+
+local queued, queueStatus = prepareTeleportRerun()
+placeNotice("script started", "re-execute: " .. queueStatus)
+if not queued then warn("[WWHub] " .. queueStatus) end
 
 -- Recover from ABA's separate AFK Chamber place.
 -- This block runs before the farm loops and never blind-hops in the main place.
@@ -32,6 +72,7 @@ if game.PlaceId == AFK_WORLD_PLACE_ID then
 			failed = true
 			failureText = tostring(result) .. ": " .. tostring(message)
 			warn("[WWHub AFK Recovery] TeleportInitFailed: " .. failureText)
+			placeNotice("return failed", failureText)
 		end
 	end)
 
@@ -41,6 +82,8 @@ if game.PlaceId == AFK_WORLD_PLACE_ID then
 		failureText = ""
 		warn(("[WWHub AFK Recovery] AFK Chamber detected | Public return attempt %d/%d")
 			:format(attempt, MAX_RETRIES))
+		placeNotice("AFK detected", "return attempt " .. attempt)
+		task.wait(2)
 		local ok, err = pcall(function()
 			TeleportService:Teleport(MAIN_PLACE_ID, EarlyLP)
 		end)
@@ -48,6 +91,7 @@ if game.PlaceId == AFK_WORLD_PLACE_ID then
 			failed = true
 			failureText = tostring(err)
 			warn("[WWHub AFK Recovery] Teleport call failed: " .. failureText)
+			placeNotice("return failed", failureText)
 		end
 
 		-- An accepted teleport changes the place; failure events can be asynchronous.
