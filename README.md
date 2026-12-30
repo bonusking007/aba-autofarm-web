@@ -1,4 +1,4 @@
-loadstring(game:HttpGet("https://raw.githubusercontent.com/hassanxzayn-lua/Anti-afk/main/antiafkbyhassanxzyn"))();
+
 -- WWHub V8.8.9 - Keep this private if it contains API_TOKEN
 _G.main = {"RapidNomad905", "TurboHawk7706"}
 _G.afk = {"abc"}
