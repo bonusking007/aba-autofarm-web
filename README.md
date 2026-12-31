@@ -1,8 +1,7 @@
-
--- WWHub V8.8.9 - Keep this private if it contains API_TOKEN
+-- WWHub V8.8.11 - Keep this private if it contains API_TOKEN
 _G.main = {"RapidNomad905", "TurboHawk7706"}
 _G.afk = {"abc"}
-_G.pointcap = "400"
+_G.pointcap = "500"
 _G.fpscap = "25"
 _G.mainQEnabled = true
 _G.WWHubMinPlayers = 6
@@ -10,8 +9,19 @@ _G.WWHubCloudURL = "https://wwhub-coordinator.seashoploader.workers.dev"
 _G.WWHubCloudToken = "bonuschin007" -- private API token, rotate if shared
 _G.WWHubCloudAutoJoin = true -- automatic leader-first grouping
 
---- V.8.8.9 Place Diagnostics / Teleport Recovery
+--- V.8.8.11 Points and Action Diagnostics
 repeat task.wait(0.1) until game:IsLoaded()
+
+task.spawn(function()
+    local ok, err = pcall(function()
+        local source = game:HttpGet("https://raw.githubusercontent.com/hassanxzayn-lua/Anti-afk/main/antiafkbyhassanxzyn")
+        local fn, compileError = loadstring(source)
+        assert(fn, compileError)
+        fn()
+    end)
+    if not ok then warn("[WWHub] External Anti-AFK failed: " .. tostring(err)) end
+end)
+
 
 local TeleportService = game:GetService("TeleportService")
 local Players = game:GetService("Players")
@@ -126,8 +136,18 @@ local LP      = Players.LocalPlayer
 local resetSequence = 0
 local actionNoticeLabel = nil
 local actionNoticeToken = 0
+local lastAction = "Waiting for farm"
+local lastResetReason = "No reset observed"
+local lastScriptResetAt = 0
+local resetHistoryLabel = nil
+local function rememberReset(reason)
+    lastResetReason = tostring(reason or "Unknown reason")
+    lastScriptResetAt = os.clock()
+    if resetHistoryLabel then resetHistoryLabel.Text = "LAST RESET: " .. lastResetReason end
+end
 local function notifyAction(title, message, duration)
 	local msg=tostring(message or "")
+	lastAction = tostring(title or "WWHub") .. " | " .. msg
 	pcall(function()
 		StarterGui:SetCore("SendNotification",{
 			Title = title or "WWHub",
@@ -137,16 +157,8 @@ local function notifyAction(title, message, duration)
 	end)
 	warn(("[WWHub] %s | %s"):format(tostring(title or "WWHub"),msg))
 	if actionNoticeLabel then
-		actionNoticeToken+=1
-		local token=actionNoticeToken
-		actionNoticeLabel.Text=tostring(title or "WWHub").." • "..msg
-		actionNoticeLabel.Visible=true
-		task.delay(duration or 5,function()
-			if actionNoticeLabel and token==actionNoticeToken then
-				actionNoticeLabel.Visible=false
-			end
-		end)
-	end
+        actionNoticeLabel.Text = "LAST ACTION: " .. lastAction
+    end
 end
 
 local myName = LP.Name
@@ -798,6 +810,7 @@ end
 local function resetChar(reason)
 	if not farmRequested and not loopMain then return false end
 	resetSequence+=1
+	rememberReset("#"..resetSequence.." | "..tostring(reason or "Unknown reason"))
 	notifyAction("WWHub Reset",("#%d | %s"):format(resetSequence,reason or "Unknown reason"),5)
 
 	local c=getChar()
@@ -1170,6 +1183,7 @@ local function drainLives()
 		if hum and hum.Health > 0 then
 			resetCount += 1
 			resetSequence += 1
+			rememberReset("#"..resetSequence.." | Blocked "..tostring(bm or roundPauseReason or "Unknown").." | Lives="..tostring(lives or "?"))
 			notifyAction("WWHub Reset",("#%d | Blocked %s | Lives=%s | Drain #%d"):format(
 				resetSequence,tostring(bm or roundPauseReason or "Unknown"),tostring(lives or "?"),resetCount
 			),6)
@@ -1503,8 +1517,8 @@ tst.Color=Color3.fromRGB(110,40,200)
 tst.Thickness=2
 
 local panel=Instance.new("Frame")
-panel.Size=UDim2.new(0,310,0,492)
-panel.Position=UDim2.new(0.5,-155,0.5,-246)
+panel.Size=UDim2.new(0,310,0,582)
+panel.Position=UDim2.new(0.5,-155,0.5,-291)
 panel.BackgroundColor3=Color3.fromRGB(14,14,22)
 panel.BorderSizePixel=0
 panel.Active=true
@@ -1543,7 +1557,7 @@ local titleLbl=Instance.new("TextLabel")
 titleLbl.Size=UDim2.new(1,-50,1,0)
 titleLbl.Position=UDim2.new(0,12,0,0)
 titleLbl.BackgroundTransparency=1
-titleLbl.Text="⚡ WW Hub v8.8.0"
+titleLbl.Text="⚡ WW Hub v8.8.11"
 titleLbl.TextColor3=Color3.fromRGB(155,80,255)
 titleLbl.TextSize=18
 titleLbl.Font=Enum.Font.GothamBold
@@ -1633,17 +1647,56 @@ statusStroke.Color=Color3.fromRGB(48,52,78)
 statusStroke.Thickness=1
 
 actionNoticeLabel=Instance.new("TextLabel")
-actionNoticeLabel.Size=UDim2.new(1,-20,0,28)
-actionNoticeLabel.Position=UDim2.new(0,10,0,214)
+actionNoticeLabel.Size=UDim2.new(1,-20,0,40)
+actionNoticeLabel.Position=UDim2.new(0,10,0,246)
 actionNoticeLabel.BackgroundColor3=Color3.fromRGB(75,28,35)
 actionNoticeLabel.BackgroundTransparency=0.05
 actionNoticeLabel.TextColor3=Color3.fromRGB(255,225,225)
 actionNoticeLabel.TextSize=10
 actionNoticeLabel.Font=Enum.Font.GothamBold
 actionNoticeLabel.TextWrapped=true
-actionNoticeLabel.Visible=false
+actionNoticeLabel.Visible=true
+actionNoticeLabel.Text="LAST ACTION: " .. lastAction
 actionNoticeLabel.Parent=panel
 Instance.new("UICorner",actionNoticeLabel).CornerRadius=UDim.new(0,8)
+
+local pointsLabel=Instance.new("TextLabel")
+pointsLabel.Size=UDim2.new(1,-20,0,27)
+pointsLabel.Position=UDim2.new(0,10,0,214)
+pointsLabel.BackgroundColor3=Color3.fromRGB(22,24,38)
+pointsLabel.TextColor3=Color3.fromRGB(255,210,80)
+pointsLabel.TextSize=13
+pointsLabel.Font=Enum.Font.GothamBold
+pointsLabel.Text="POINTS: —"
+pointsLabel.Parent=panel
+Instance.new("UICorner",pointsLabel).CornerRadius=UDim.new(0,8)
+
+resetHistoryLabel=Instance.new("TextLabel")
+resetHistoryLabel.Size=UDim2.new(1,-20,0,40)
+resetHistoryLabel.Position=UDim2.new(0,10,0,292)
+resetHistoryLabel.BackgroundColor3=Color3.fromRGB(45,32,46)
+resetHistoryLabel.TextColor3=Color3.fromRGB(255,222,190)
+resetHistoryLabel.TextSize=10
+resetHistoryLabel.Font=Enum.Font.GothamBold
+resetHistoryLabel.TextWrapped=true
+resetHistoryLabel.Text="LAST RESET: "..lastResetReason
+resetHistoryLabel.Parent=panel
+Instance.new("UICorner",resetHistoryLabel).CornerRadius=UDim.new(0,8)
+
+local function watchCharacterDeath(character)
+    task.spawn(function()
+        local humanoid=character:FindFirstChildOfClass("Humanoid") or character:WaitForChild("Humanoid",10)
+        if not humanoid then return end
+        humanoid.Died:Connect(function()
+            if os.clock()-lastScriptResetAt > 5 or lastScriptResetAt == 0 then
+                lastResetReason="Character died | cause unknown (game, player, or other script)"
+                if resetHistoryLabel then resetHistoryLabel.Text="LAST DEATH: "..lastResetReason end
+            end
+        end)
+    end)
+end
+LP.CharacterAdded:Connect(watchCharacterDeath)
+if LP.Character then watchCharacterDeath(LP.Character) end
 
 local function mkBtn(txt,col,y,h)
 	local b=Instance.new("TextButton")
@@ -1659,12 +1712,12 @@ local function mkBtn(txt,col,y,h)
 	return b
 end
 
-local startBtn=mkBtn("🎮 START",Color3.fromRGB(50,185,90),250,48)
-local stopBtn=mkBtn("⏹ STOP",Color3.fromRGB(190,50,50),306,48)
+local startBtn=mkBtn("🎮 START",Color3.fromRGB(50,185,90),340,48)
+local stopBtn=mkBtn("⏹ STOP",Color3.fromRGB(190,50,50),396,48)
 
 local capLbl=Instance.new("TextLabel")
 capLbl.Size=UDim2.new(1,-95,0,26)
-capLbl.Position=UDim2.new(0,10,0,362)
+capLbl.Position=UDim2.new(0,10,0,452)
 capLbl.BackgroundTransparency=1
 capLbl.Text="🎯 Cap: "..getEffectiveCap()
 capLbl.TextColor3=Color3.fromRGB(255,200,60)
@@ -1676,7 +1729,7 @@ capLbl.Parent=panel
 local function mkSBtn(txt,xOff)
 	local b=Instance.new("TextButton")
 	b.Size=UDim2.new(0,36,0,28)
-	b.Position=UDim2.new(1,xOff,0,361)
+	b.Position=UDim2.new(1,xOff,0,451)
 	b.BackgroundColor3=Color3.fromRGB(40,40,55)
 	b.Text=txt
 	b.TextColor3=Color3.fromRGB(255,255,255)
@@ -1690,13 +1743,13 @@ local capMinus=mkSBtn("−",-90)
 local capPlus=mkSBtn("+",-48)
 
 local renderEnabled=true
-local renderBtn=mkBtn("👁 Render: ON",Color3.fromRGB(0,120,210),396,38)
+local renderBtn=mkBtn("👁 Render: ON",Color3.fromRGB(0,120,210),486,38)
 renderBtn.TextSize=14
 
 -- ===== GUI cleanup control =====
 local destroyBtn=Instance.new("TextButton")
 destroyBtn.Size=UDim2.new(1,-20,0,30)
-destroyBtn.Position=UDim2.new(0,10,0,444)
+destroyBtn.Position=UDim2.new(0,10,0,534)
 destroyBtn.BackgroundColor3=Color3.fromRGB(35,35,50)
 destroyBtn.Text="DESTROY GUI"
 destroyBtn.TextColor3=Color3.fromRGB(200,200,220)
@@ -1824,6 +1877,11 @@ end)
 task.spawn(function()
 	while gui and gui.Parent do
 		local timer=getTimerValue()
+        local stats=LP:FindFirstChild("leaderstats")
+        local pointObject=stats and stats:FindFirstChild("Points")
+        local pointValue=nil
+        if pointObject then pcall(function() pointValue=tonumber(pointObject.Value) end) end
+        pointsLabel.Text="POINTS: "..(pointValue and tostring(pointValue) or "N/A")..(hasOutsider() and (" / "..tostring(getEffectiveCap())) or " | CAP OFF")
 		local level=getLevel()
 		local gold=getGold()
 		local prestige=getPrestigeCount()
@@ -1844,7 +1902,11 @@ task.spawn(function()
 			setStatus("FARM: STARTING  |  ROLE: "..FARM_ROLE.."  |  "..tostring(lastStartMode),Color3.fromRGB(255,200,50))
 		elseif roundPaused then
 			setStatus("FARM: PAUSED  |  "..tostring(roundPauseReason or "Paused")..info,Color3.fromRGB(255,100,100))
-		elseif timerTpDone then
+		elseif selectingTeam then
+            setStatus("FARM: SELECTING TEAM"..info,Color3.fromRGB(255,200,50))
+        elseif characterFixing then
+            setStatus("FARM: CHECKING CHARACTER"..info,Color3.fromRGB(255,200,50))
+        elseif timerTpDone then
 			setStatus("FARM: SAFE ZONE  |  ROLE: "..FARM_ROLE..info,Color3.fromRGB(255,165,0))
 		elseif pointsCapped and hasOutsider() then
 			setStatus("FARM: POINT CAP  |  "..getPoints().."/"..getEffectiveCap()..info,Color3.fromRGB(255,215,0))
